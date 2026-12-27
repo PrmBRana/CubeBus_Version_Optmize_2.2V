@@ -4023,7 +4023,7 @@ static void sat_check_24h_global_reset(struct timespec *reset_ref_ts)
           WL55_TAMP_BKP3R = GLOBAL_RST_BKP_MAGIC;
           g_global_reset_last_bkp_sec = elapsed;
         }
-      if ((elapsed - g_global_reset_last_log_sec) >= 10UL)
+      if ((elapsed - g_global_reset_last_log_sec) >= 60UL)
         {
           uint32_t rem = GLOBAL_RESET_INTERVAL_SEC - elapsed;
           g_global_reset_last_log_sec = elapsed;
