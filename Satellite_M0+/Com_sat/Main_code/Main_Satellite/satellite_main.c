@@ -681,11 +681,11 @@ int main(void) {
                 static bool s_was_critical = false;
 
                 if (sat_get_power_mode() == SAT_POWER_MODE_CRITICAL) {
-                    /* Critical mode (<3.48V): stop CW and stop listening until >=3.52V */
+                    /* Critical mode (<3.60V): stop CW and stop listening until >=4.00V */
                     SUBGRF_SetStandby(STDBY_XOSC);
                     if (!s_was_critical || s_crit_sec >= 10U) {
                         s_crit_sec = 0;
-                        uart1_puts("[M0+ CRIT <3.48V]\r\n");
+                        uart1_puts("[M0+ CRIT <3.60V]\r\n");
                     }
                     s_crit_sec++;
                     s_was_critical = true;
@@ -695,7 +695,7 @@ int main(void) {
                 if (s_was_critical) {
                     s_was_critical = false;
                     s_crit_sec = 0;
-                    uart1_puts("[M0+ REC >=3.52V] CW/RX ON\r\n");
+                    uart1_puts("[M0+ REC >=4.00V] CW/RX ON\r\n");
                 }
 
                 uint32_t now = HAL_GetTick();
@@ -988,18 +988,6 @@ int main(void) {
 
                     pl = cmd_norm;
                     plen = cmd_norm_len;
-
-                    if (sat_get_power_mode() == SAT_POWER_MODE_SAFE && !(plen == 1)) {
-                        SatTcClass_t safe_tc;
-                        Sat_Classify_Telecommand(pl, plen, &safe_tc);
-                        if (!safe_tc.ping) {
-                            uart1_puts("[SAFE] NACK\r\n");
-                            SUBGRF_SetStandby(STDBY_XOSC);
-                            Satellite_Send_Nack(SAT_ERR_INVALID_CMD, SAT_MISSION_UNKNOWN);
-                            RadioApp_StartRx();
-                            break;
-                        }
-                    }
 
                     uart1_printf("[M0+] CMD RX (%s, 0x%02X, %uB) -> DOWNLINK\r\n",
                                  src_cs, pl[0], plen);

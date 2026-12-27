@@ -586,54 +586,35 @@ static void perform_telemetry_cycle(void)
           if (!s_pwr_mode_inited)
             {
               s_pwr_mode_inited = true;
-              if (batt_v < 3.52f)
+              if (batt_v < 3.60f)
                 {
                   new_mode = SAT_POWER_MODE_CRITICAL;
-                }
-              else if (batt_v <= 3.66f)
-                {
-                  new_mode = SAT_POWER_MODE_SAFE;
                 }
               else
                 {
                   new_mode = SAT_POWER_MODE_NORMAL;
                 }
             }
-          else if (batt_v < 3.48f)
+          else if (batt_v < 3.60f)
             {
               new_mode = SAT_POWER_MODE_CRITICAL;
             }
           else if (prev_mode == SAT_POWER_MODE_CRITICAL)
             {
-              if (batt_v >= 3.70f)
-                {
-                  new_mode = SAT_POWER_MODE_NORMAL;
-                }
-              else if (batt_v >= 3.52f)
-                {
-                  new_mode = SAT_POWER_MODE_SAFE;
-                }
-            }
-          else if (prev_mode == SAT_POWER_MODE_SAFE)
-            {
-              if (batt_v >= 3.70f)
+              if (batt_v >= 4.00f)
                 {
                   new_mode = SAT_POWER_MODE_NORMAL;
                 }
             }
           else /* SAT_POWER_MODE_NORMAL */
             {
-              if (batt_v <= 3.66f)
-                {
-                  new_mode = SAT_POWER_MODE_SAFE;
-                }
+              new_mode = SAT_POWER_MODE_NORMAL;
             }
           sat_set_power_mode(new_mode, (uint32_t)(batt_v * 1000.0f));
           if (new_mode != prev_mode)
             {
-              const char *mname = (new_mode == SAT_POWER_MODE_NORMAL) ? "NORMAL (>3.66V, rec >=3.70V)" :
-                                  (new_mode == SAT_POWER_MODE_SAFE)   ? "SAFE (3.48-3.66V, rec >=3.52V)" :
-                                                                        "CRITICAL (<3.48V)";
+              const char *mname = (new_mode == SAT_POWER_MODE_NORMAL) ? "NORMAL (>=4.00V recovery)" :
+                                                                        "CRITICAL (<3.60V)";
               printf("[OBC_MAIN] [POWER_MODE] Transition -> %s (V_bat=%.2f V)\n",
                      mname, (double)batt_v);
             }
@@ -657,8 +638,8 @@ static void perform_telemetry_cycle(void)
         }
       if (s_adc1_null_streak >= 3U && sat_get_power_mode() == SAT_POWER_MODE_NORMAL)
         {
-          sat_set_power_mode(SAT_POWER_MODE_SAFE, 0U);
-          printf("[OBC_MAIN] [POWER_MODE] Transition -> SAFE (3 consecutive ADC1 null reads)\n");
+          sat_set_power_mode(SAT_POWER_MODE_CRITICAL, 0U);
+          printf("[OBC_MAIN] [POWER_MODE] Transition -> CRITICAL (3 consecutive ADC1 null reads)\n");
         }
     }
 
@@ -6381,22 +6362,11 @@ static void process_ground_commands(void)
                                  ((uint32_t)rx_cmd.cmd[11] <<  8) |
                                   (uint32_t)rx_cmd.cmd[12];
 
-        bool is_ping_cmd = (rx_cmd.cmd[1] == CMD_TYPE_HK &&
-                            rx_cmd.cmd[2] == 0x1D &&
-                            rx_cmd.cmd[3] == 0xD1 &&
-                            rx_cmd.cmd[4] == 0xF5);
         uint32_t cur_pwr_mode = sat_get_power_mode();
 
         if (cur_pwr_mode == SAT_POWER_MODE_CRITICAL)
           {
-            printf("[OBC_MAIN] [CRITICAL MODE <3.48V] Rejecting command (NACK)\n");
-            SHARED_FLASH_REQ->seq = 0;
-            ipcc_m4_send(IPCC_CH_COMMAND);
-            return;
-          }
-        if (cur_pwr_mode == SAT_POWER_MODE_SAFE && !is_ping_cmd)
-          {
-            printf("[OBC_MAIN] [SAFE MODE 3.48-3.66V] Only CW/Ping allowed -> NACK\n");
+            printf("[OBC_MAIN] [CRITICAL MODE <3.60V (rec >=4.00V)] Rejecting command (NACK)\n");
             SHARED_FLASH_REQ->seq = 0;
             ipcc_m4_send(IPCC_CH_COMMAND);
             return;
@@ -7665,10 +7635,10 @@ int obc_main_main(int argc, char *argv[])
       sat_check_24h_global_reset(&global_reset_ts);
 
       /**********************************************************************
-       * Main loop period: 20 ms so ground commands are serviced quickly
+       * Main loop period: 100 ms (10 Hz) to reduce M4 wakeups & power
        **********************************************************************/
 
-      usleep(20000);
+      usleep(100000);
     }
 
   return 0;

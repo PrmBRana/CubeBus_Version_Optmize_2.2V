@@ -63,11 +63,11 @@
 /* further multiplicate source for system clock */
 
 #define STM32WL5_PLLCFG_PLLN         RCC_PLLCFG_PLLN(6)  /* 16MHz * 6 = 96MHz */
-#define STM32WL5_PLLCFG_PLLR         RCC_PLLCFG_PLLR(2)  /* 96MHz / 2 = 48MHz */
+#define STM32WL5_PLLCFG_PLLR         RCC_PLLCFG_PLLR(6)  /* 96MHz / 6 = 16MHz */
 #define STM32WL5_PLLCFG_PLLR_ENABLED
 
-/* Resulting system clock is 48MHz */
-#define STM32WL5_SYSCLK_FREQUENCY    48000000ul
+/* Resulting system clock is 16MHz (enables VOS Range 2 & 0 Flash wait states) */
+#define STM32WL5_SYSCLK_FREQUENCY    16000000ul
 
 /* Configure the HCLK divisor (for the AHB bus, core, memory, and DMA */
 

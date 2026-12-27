@@ -76,6 +76,8 @@ void CPU2_Delay_Ms(uint32_t ms)
     uint32_t start = g_system_tick_ms;
     uint32_t last_tick = g_system_tick_ms;
     volatile uint32_t stuck_count = 0;
+    bool can_wfi = ((__get_PRIMASK() & 1U) == 0U) &&
+                   ((SysTick->CTRL & SysTick_CTRL_TICKINT_Msk) != 0U);
     while ((g_system_tick_ms - start) < ms)
     {
         CPU2_Poll_IPC();
@@ -94,7 +96,11 @@ void CPU2_Delay_Ms(uint32_t ms)
                 stuck_count = 0;
             }
         }
-        __NOP();
+        if (can_wfi) {
+            __WFI();
+        } else {
+            __NOP();
+        }
     }
 }
 
