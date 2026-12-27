@@ -246,14 +246,8 @@ void uart1_putc(char c)
   /* Ensure CPU2 USART1 clock gate remains active */
   RCC_C2APB2ENR |= (1UL << 14);
 
-  /* Ensure USART1 is enabled */
-  if ((USART1_CR1 & (USART_CR1_UE | USART_CR1_TE)) != (USART_CR1_UE | USART_CR1_TE))
-    {
-      USART1_CR1 |= (USART_CR1_UE | USART_CR1_TE);
-    }
-
-  /* Clear any USART1 error flags */
-  if (USART1_ISR & 0x1FUL) { USART1_ICR = 0x1FUL; }
+  /* Clear only Overrun error (ORE, bit 3) without touching CR1 (owned by M4 NuttX) */
+  if (USART1_ISR & (1UL << 3)) { USART1_ICR = (1UL << 3); }
 
   /* Wait for TXE on USART1 with safe non-hanging timeout */
   uint32_t timeout_u1 = 50000UL;
