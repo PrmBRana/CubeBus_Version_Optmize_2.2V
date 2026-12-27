@@ -216,14 +216,14 @@ void uart1_init(void)
   /*
    * 5. Initialize USART1 (PA9 / PB6 TX, PA10 RX)
    *    If CPU1 (NuttX) has already initialized USART1, do not smash its configuration.
-   *    If not yet initialized, configure for 16 MHz PCLK2 at 115200 baud (BRR = 139).
+   *    If not yet initialized, configure for 24 MHz PCLK2 at 115200 baud (BRR = 208).
    */
   if ((USART1_CR1 & USART_CR1_UE) == 0)
     {
       USART1_CR1 = 0;
       USART1_CR2 = 0;
       USART1_CR3 = 0;
-      USART1_BRR = 139UL; /* 16,000,000 / 115,200 ≈ 139 */
+      USART1_BRR = 208UL; /* 24,000,000 / 115,200 ≈ 208 */
       USART1_ICR = 0xFFFFFFFFUL;
       USART1_CR1 = USART_CR1_TE | USART_CR1_RE | USART_CR1_UE;
     }
