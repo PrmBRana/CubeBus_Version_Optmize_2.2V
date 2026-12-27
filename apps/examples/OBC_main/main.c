@@ -2302,7 +2302,7 @@ static size_t camera_lpuart1_op(const uint8_t *tx_cmd, size_t tx_len,
       /* 2. Handshake: Send "MSN" command and verify "MSN" response */
       bool handshake_ok = false;
       const char msn_handshake_cmd[] = "MSN";
-      int hs_attempts = 16; /* Up to 16 attempts, 500 ms each = 8s total */
+      int hs_attempts = 30; /* Up to 30 attempts, 500 ms each = 15s total */
 
       while (hs_attempts-- > 0 && !handshake_ok)
         {
@@ -4165,7 +4165,7 @@ static size_t mission_capture_via_lpuart1(storage_part_t part, bool use_5v_rail,
 
   /* Handshake "MSN" with MSN BUS */
   bool hs_ok = false;
-  for (int attempt = 0; attempt < 16 && !hs_ok; attempt++)
+  for (int attempt = 0; attempt < 30 && !hs_ok; attempt++)
     {
       if (WL55_LPUART1_ISR & 0x0FUL) WL55_LPUART1_ICR = 0x0FUL;
       tcflush(fd, TCIOFLUSH);
