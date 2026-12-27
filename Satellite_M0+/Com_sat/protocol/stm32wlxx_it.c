@@ -74,8 +74,9 @@ void CPU2_Delay_Ms(uint32_t ms)
     }
 
     uint32_t start = g_system_tick_ms;
-    uint32_t last_tick = g_system_tick_ms;
-    volatile uint32_t stuck_count = 0;
+    uint32_t last_tick = start;
+    uint32_t stuck_count = 0;
+    uint8_t wfi_miss = 0;
     bool can_wfi = ((__get_PRIMASK() & 1U) == 0U) &&
                    ((SysTick->CTRL & SysTick_CTRL_TICKINT_Msk) != 0U);
     while ((g_system_tick_ms - start) < ms)
@@ -84,22 +85,19 @@ void CPU2_Delay_Ms(uint32_t ms)
         if (g_system_tick_ms != last_tick) {
             last_tick = g_system_tick_ms;
             stuck_count = 0;
-        } else {
-            stuck_count++;
-            if (stuck_count > 50000) {
-                /* If tick hasn't moved after iterations, manually increment so we never freeze */
-                g_system_tick_ms++;
-                if (g_ext_wdt_armed && (g_system_tick_ms % EXT_WDT_KICK_MS) == 0U) {
-                    HAL_GPIO_TogglePin(EXT_WDT_WDI_PORT, EXT_WDT_WDI_PIN);
-                }
-                last_tick = g_system_tick_ms;
-                stuck_count = 0;
-            }
-        }
-        if (can_wfi) {
+            wfi_miss = 0;
+        } else if (can_wfi) {
             __WFI();
-        } else {
-            __NOP();
+            if (g_system_tick_ms == last_tick && ++wfi_miss >= 3U) {
+                can_wfi = false;
+            }
+        } else if (++stuck_count > 50000U) {
+            g_system_tick_ms++;
+            if (g_ext_wdt_armed && (g_system_tick_ms % EXT_WDT_KICK_MS) == 0U) {
+                HAL_GPIO_TogglePin(EXT_WDT_WDI_PORT, EXT_WDT_WDI_PIN);
+            }
+            last_tick = g_system_tick_ms;
+            stuck_count = 0;
         }
     }
 }

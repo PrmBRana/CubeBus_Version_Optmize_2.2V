@@ -1005,7 +1005,7 @@ int main(void) {
                     s_last_cmd_time_ms = HAL_GetTick();
                     /* STDBY_XOSC keeps the 32 MHz TCXO up. Radio.Standby() is STDBY_RC and brown-outs 5V PA TX. */
                     SUBGRF_SetStandby(STDBY_XOSC);
-                    uart1_puts(">>> [M0+] VALID COMMAND ACCEPTED -> RX DISABLED & CW STOPPED UNTIL ALL PACKETS FINISHED <<<\r\n");
+                    uart1_puts("[M0+] CMD OK -> RX/CW PAUSED\r\n");
 
                     /* 2. Transition to STATE_DOWNLINK to send ACK first, then signal M4 */
                     app_state = STATE_DOWNLINK;
