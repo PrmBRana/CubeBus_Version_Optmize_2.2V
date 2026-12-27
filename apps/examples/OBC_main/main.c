@@ -586,7 +586,7 @@ static void perform_telemetry_cycle(void)
           if (!s_pwr_mode_inited)
             {
               s_pwr_mode_inited = true;
-              if (batt_v < 3.60f)
+              if (batt_v < 3.70f)
                 {
                   new_mode = SAT_POWER_MODE_CRITICAL;
                 }
@@ -595,7 +595,7 @@ static void perform_telemetry_cycle(void)
                   new_mode = SAT_POWER_MODE_NORMAL;
                 }
             }
-          else if (batt_v < 3.60f)
+          else if (batt_v < 3.70f)
             {
               new_mode = SAT_POWER_MODE_CRITICAL;
             }
@@ -614,7 +614,7 @@ static void perform_telemetry_cycle(void)
           if (new_mode != prev_mode)
             {
               const char *mname = (new_mode == SAT_POWER_MODE_NORMAL) ? "NORMAL (>=4.00V recovery)" :
-                                                                        "CRITICAL (<3.60V)";
+                                                                        "CRITICAL (<3.70V)";
               printf("[OBC_MAIN] [POWER_MODE] Transition -> %s (V_bat=%.2f V)\n",
                      mname, (double)batt_v);
             }
@@ -2202,7 +2202,7 @@ static void lpuart1_pc0_pc1_hw_setup(void)
   WL55_LPUART1_CR2   = 0;
   WL55_LPUART1_CR3   = (1UL << 12); /* OVRDIS */
   WL55_LPUART1_PRESC = 0;
-  WL55_LPUART1_BRR   = 106667UL;    /* (256 * 48,000,000) / 115,200 */
+  WL55_LPUART1_BRR   = 53333UL;     /* (256 * 24,000,000) / 115,200 */
   WL55_LPUART1_CR1   = (1UL << 29); /* FIFOEN must be set while UE=0 (RM0453) */
   WL55_LPUART1_RQR   = (1UL << 3);  /* RXFRQ: flush hardware RX */
   WL55_LPUART1_ICR   = 0xFFFFFFFFUL;
@@ -6366,7 +6366,7 @@ static void process_ground_commands(void)
 
         if (cur_pwr_mode == SAT_POWER_MODE_CRITICAL)
           {
-            printf("[OBC_MAIN] [CRITICAL MODE <3.60V (rec >=4.00V)] Rejecting command (NACK)\n");
+            printf("[OBC_MAIN] [CRITICAL MODE <3.70V (rec >=4.00V)] Rejecting command (NACK)\n");
             SHARED_FLASH_REQ->seq = 0;
             ipcc_m4_send(IPCC_CH_COMMAND);
             return;

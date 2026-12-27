@@ -681,11 +681,11 @@ int main(void) {
                 static bool s_was_critical = false;
 
                 if (sat_get_power_mode() == SAT_POWER_MODE_CRITICAL) {
-                    /* Critical mode (<3.60V): stop CW and stop listening until >=4.00V */
+                    /* Critical mode (<3.70V): stop CW and stop listening until >=4.00V */
                     SUBGRF_SetStandby(STDBY_XOSC);
                     if (!s_was_critical || s_crit_sec >= 10U) {
                         s_crit_sec = 0;
-                        uart1_puts("[M0+ CRIT <3.60V]\r\n");
+                        uart1_puts("[M0+ CRIT <3.70V]\r\n");
                     }
                     s_crit_sec++;
                     s_was_critical = true;
