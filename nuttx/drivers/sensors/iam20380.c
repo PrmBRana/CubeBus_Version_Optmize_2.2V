@@ -445,6 +445,11 @@ int iam20380_read(FAR struct spi_dev_s *spi,
       return -EINVAL;
     }
 
+  /* Wake IAM-20380 from sleep (saves ~3.2 mA between 90 s reads) */
+
+  iam20380_write_reg(spi, IAM20380_REG_PWR_MGMT_1, IAM20380_PWR1_CLKSEL_AUTO);
+  nxsig_usleep(35000);
+
   /* Burst read TEMP_OUT_H (0x41) .. GYRO_ZOUT_L (0x48): 8 data bytes */
 
   memset(tx, 0xff, sizeof(tx));
@@ -461,6 +466,11 @@ int iam20380_read(FAR struct spi_dev_s *spi,
   up_udelay(2);
 
   SPI_LOCK(spi, false);
+
+  /* Return IAM-20380 to sleep (PWR_MGMT_1 bit 6 = 0x40 -> ~8 uA) until next telemetry cycle */
+
+  iam20380_write_reg(spi, IAM20380_REG_PWR_MGMT_1,
+                     0x40u | IAM20380_PWR1_CLKSEL_AUTO);
 
   for (i = 1; i < (int)sizeof(rx); i++)
     {

@@ -643,6 +643,13 @@ static void perform_telemetry_cycle(void)
         }
     }
 
+  /* In CRITICAL mode (<3.70 V), skip ADC2, Gyro, Mag, and Flash writes to minimize power */
+  if (sat_get_power_mode() == SAT_POWER_MODE_CRITICAL)
+    {
+      printf("[OBC_MAIN] [CRITICAL MODE] Skipping ADC2/IMU/Flash writes until V_bat >= 4.00 V\n");
+      return;
+    }
+
   /**************************************************************************
    * 2. ADC2 (with automatic retry on transient SPI2 glitch)
    **************************************************************************/

@@ -493,7 +493,7 @@ static void M0_Display_CW_Signal(const char *beacon_name, const char *callsign, 
     uart1_printf(">>> [STATE_CW | CYCLE #%lu] TRANSMITTING MORSE CW SIGNAL: %s <<<\r\n", (unsigned long)cycle, beacon_name);
     uart1_puts("====================================\r\n");
     uart1_puts("  Downlink RF Carrier : 437.375 MHz (CW OOK Morse Keying)\r\n");
-    uart1_puts("  Morse Speed         : 15 WPM (Dit = 80ms, Dah = 240ms)\r\n");
+    uart1_puts("  Morse Speed         : 20 WPM (Dit = 60ms, Dah = 180ms)\r\n");
     uart1_puts("  RF Front-End State  : 3.3V External Power Amplifier Active (PC2=1)\r\n");
     uart1_printf("  Transmitted Callsign: \"%s\"\r\n", callsign);
     uart1_printf("  Live Telemetry Text : \"%s\"\r\n", msg);
@@ -681,15 +681,16 @@ int main(void) {
                 static bool s_was_critical = false;
 
                 if (sat_get_power_mode() == SAT_POWER_MODE_CRITICAL) {
-                    /* Critical mode (<3.70V): stop CW and stop listening until >=4.00V */
-                    SUBGRF_SetStandby(STDBY_XOSC);
+                    /* Critical mode (<3.70V): stop CW, stop RX, turn off TCXO (STDBY_RC) & RF switch until >=4.00V */
+                    SUBGRF_SetStandby(STDBY_RC);
+                    Satellite_SetRFSwitch(RBI_SWITCH_OFF);
                     if (!s_was_critical || s_crit_sec >= 10U) {
                         s_crit_sec = 0;
                         uart1_puts("[M0+ CRIT <3.70V]\r\n");
                     }
                     s_crit_sec++;
                     s_was_critical = true;
-                    HAL_Delay(1000);
+                    CPU2_Delay_Ms(1000);
                     break;
                 }
                 if (s_was_critical) {
@@ -722,9 +723,9 @@ int main(void) {
                              s_live_telem_seen ? "LIVE (M4 ADC1/ADC2/IMU)" : "DEFAULT (no M4 data yet)");
 
                 if (s_cw_step == 0) {
-                    /* Format and transmit CW1 (Voltages & Temperatures) */
+                    /* Format and transmit CW1 (Voltages & Temperatures, no V/C units) */
                     snprintf(cwBeaconlive_msg1, sizeof(cwBeaconlive_msg1),
-                             "%d.%02dV %d.%02dV %d.%dC %d.%dC %d.%dC",
+                             "%d.%02d %d.%02d %d.%d %d.%d %d.%d",
                              b1_data[0] / 100, (int)ABS(b1_data[0] % 100),
                              b1_data[1] / 100, (int)ABS(b1_data[1] % 100),
                              b1_data[2] / 10,  (int)ABS(b1_data[2] % 10),
@@ -744,15 +745,14 @@ int main(void) {
                     uart1_printf("\r\n[M0+] CW1 DONE -> RX %lus\r\n",
                                  (unsigned long)(SAT_LISTEN_DURATION_MS / 1000UL));
                 } else {
-                    /* Format and transmit CW2 (Currents & Status Flags + WDT Reset Counter) */
+                    /* Format and transmit CW2 (Currents & Status Flags; watch_dog_reset removed) */
                     snprintf(cwBeaconlive_msg2, sizeof(cwBeaconlive_msg2),
-                             "%s%d.%02dA %s%d.%02dA %s%d.%02dA %d %d %d",
+                             "%s%d.%02dA %s%d.%02dA %s%d.%02dA %d %d",
                              (b2_data[0] < 0) ? "-" : "", (int)ABS(b2_data[0] / 100), (int)ABS(b2_data[0] % 100),
                              (b2_data[1] < 0) ? "-" : "", (int)ABS(b2_data[1] / 100), (int)ABS(b2_data[1] % 100),
                              (b2_data[2] < 0) ? "-" : "", (int)ABS(b2_data[2] / 100), (int)ABS(b2_data[2] % 100),
                              (int)b2_data[3],
-                             (int)b2_data[4],
-                             (int)g_wdt_reset_cnt);
+                             (int)b2_data[4]);
 
                     M0_Display_CW_Signal("CW2 (I & Flags)", cfg->cwBeaconCallsign, cwBeaconlive_msg2, cw_cycle);
                     Satellite_Send_CW_Beacon(cw_cycle,
@@ -788,8 +788,9 @@ int main(void) {
              */
             case STATE_COMMAND_LISTEN: {
                 if (sat_get_power_mode() == SAT_POWER_MODE_CRITICAL) {
-                    /* Critical mode (<3.48V): stop listening and wait in STATE_CW */
+                    /* Critical mode (<3.70V): stop listening and wait in STATE_CW */
                     SUBGRF_SetStandby(STDBY_XOSC);
+                    Satellite_SetRFSwitch(RBI_SWITCH_OFF);
                     app_state = STATE_CW;
                     break;
                 }
@@ -840,9 +841,11 @@ int main(void) {
                     rx_done_flag = 0;
 
                     if (sat_get_power_mode() == SAT_POWER_MODE_CRITICAL) {
-                    /* Critical mode (<3.48V): stop CW and stop listening until >=3.52V */
+                    /* Critical mode (<3.70V): stop CW and stop listening until >=4.00V */
                     SUBGRF_SetStandby(STDBY_XOSC);
-                    HAL_Delay(1000);
+                    Satellite_SetRFSwitch(RBI_SWITCH_OFF);
+                    app_state = STATE_CW;
+                    CPU2_Delay_Ms(1000);
                     break;
                 }
 

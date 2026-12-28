@@ -212,12 +212,14 @@ static int ads7953_readall(FAR struct adc_dev_s *dev)
   ads7953_configspi(spi);
 
   /* Match bare-metal ADS7953SDBT.c AUTO-2 sequence using 8-bit SPI transfers:
-   * 1) Select AUTO-2 mode (reset channel counter to CH0)
+   * 1) Select AUTO-2 mode (wakes ADC if powered down, resets channel counter to CH0)
    * 2) Program AUTO-2 last channel = CH15 (0x93C0)
    * 3) Read 18 frames (2-frame pipeline + 16 channels) with AUTO_2_MODE_NO_RST
+   * 4) Enter Power-Down (DI5 = 0x0020) after sweep to save ~2-3 mA per ADC
    */
 
   (void)ads7953_xfer16_8bit(spi, priv->devno, ADS7953_CMD_AUTO2_MODE);
+  up_udelay(5);
   (void)ads7953_xfer16_8bit(spi, priv->devno, ADS7953_CMD_AUTO2_PROG15);
 
   for (cycle = 0; cycle < (ADS7953_NCHANNELS + 2); cycle++)
@@ -236,6 +238,9 @@ static int ads7953_readall(FAR struct adc_dev_s *dev)
             }
         }
     }
+
+  /* Enter ADS7953 hardware power-down (DI5=1 -> <1 uA) until next read */
+  (void)ads7953_xfer16_8bit(spi, priv->devno, ADS7953_CMD_AUTO2_NO_RST | 0x0020U);
 
   SPI_LOCK(spi, false);
 

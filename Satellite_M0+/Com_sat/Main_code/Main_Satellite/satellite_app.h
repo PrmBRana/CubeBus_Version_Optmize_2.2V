@@ -49,11 +49,11 @@ extern "C" {
 /* 3. CW / Morse Code Configuration & Delays */
 #define SAT_CFG_DEFAULT_CW_CALLSIGN        "9N2SJ"
 #define SAT_CFG_DEFAULT_CW_MESSAGE         "Namaste everyone"
-#define SAT_CFG_DEFAULT_CW_MORSE_UNIT_MS   80                      /* 15 WPM (dit = 80ms, dah = 240ms) */
+#define SAT_CFG_DEFAULT_CW_MORSE_UNIT_MS   60                      /* 20 WPM (dit = 60ms, dah = 180ms) */
 #define SAT_CFG_DEFAULT_CW_DURATION_MS     90000                   /* 90-Second continuous CW beacon session */
-#define SAT_CFG_DEFAULT_CW_TUNING_MS       2000                    /* Pre-beacon 2-second tuning carrier tone */
-#define SAT_CFG_DEFAULT_CW_POST_DELAY_MS   1000                    /* Delay after tuning carrier tone before Morse */
-#define SAT_CFG_DEFAULT_CW_INTER_STR_MS    1000                    /* Delay gap between callsign and payload message */
+#define SAT_CFG_DEFAULT_CW_TUNING_MS       0                       /* 0 ms: Removed 2s continuous carrier tone to save PA power */
+#define SAT_CFG_DEFAULT_CW_POST_DELAY_MS   0                       /* 0 ms: No post-tuning delay needed */
+#define SAT_CFG_DEFAULT_CW_INTER_STR_MS    420                     /* 420 ms (7 units @ 20 WPM) word gap between callsign and telemetry */
 #define SAT_CFG_DEFAULT_CW_REPEAT_INT_MS   1500                    /* 1.5s delay gap between repeat beacon sequences */
 
 /* 4. GMSK Burst Configuration & Delays */

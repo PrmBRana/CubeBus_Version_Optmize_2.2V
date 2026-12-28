@@ -669,11 +669,28 @@ void SUBGRF_SetTxParams( uint8_t paSelect, int8_t power, RadioRampTimes_t rampTi
         else
         {
             /* 3.3V External PA Mode (PC2 / SO2 for CW Morse Beacon):
-             * ALWAYS maintain full +14 dBm drive (paDutyCycle=0x04, txPwr=0x0E)
-             * to saturate the ADL5324 external amplifier for target +26 dBm output!
-             * The 3.3V PA does NOT use the 5V boost and never browns out at +14 dBm. */
-            SUBGRF_SetPaConfig(0x04, 0x00, 0x01, 0x01);
-            power = 0x0E;
+             * Follow STM32WL RM0453 RFO_LP optimal PA settings for the requested
+             * drive level (e.g., +8 dBm -> paDutyCycle=0x01, txPwr=0x0B -> ~20 dBm
+             * at antenna through ~12 dB 3.3V PA). */
+            if (power >= 14)
+            {
+                SUBGRF_SetPaConfig(0x04, 0x00, 0x01, 0x01);
+                power = 0x0E; /* +14 dBm */
+            }
+            else if (power >= 12)
+            {
+                SUBGRF_SetPaConfig(0x03, 0x00, 0x01, 0x01);
+            }
+            else if (power >= 10)
+            {
+                SUBGRF_SetPaConfig(0x02, 0x00, 0x01, 0x01);
+                power = 0x0E - (14 - power);
+            }
+            else
+            {
+                SUBGRF_SetPaConfig(0x01, 0x00, 0x01, 0x01);
+                power = 0x0D - (10 - power);
+            }
         }
         if (power < -17)
         {

@@ -348,10 +348,12 @@ void Satellite_CW_Prepare(void) {
     RBI_Enable5VDCDC(0);                                               /* PA0 = 0 (5V Boost OFF) */
     CPU2_Delay_Ms(10); /* Settle supply rail before biasing 3.3V PA */
 
-    /* Configure RF Switch for CW mode (RFO_LP path to 3.3V PA: PC4=0, PC5=1, PC2=1) */
+    /* Configure RF Switch for CW TX path, then keep 3.3V PA (PC2) OFF until CarrierOn()
+     * so PA quiescent bias current is NOT wasted during silent gaps. */
     RBI_SetTxSwitchConfig(RBI_SWITCH_RFO_LP);
     Satellite_SetRFSwitch(RBI_SWITCH_RFO_LP);
-    CPU2_Delay_Ms(10); /* Settle delay for 3.3V PA */
+    HAL_GPIO_WritePin(AMP_3V3_EN_PORT, AMP_3V3_EN_PIN, GPIO_PIN_RESET); /* PC2 = 0 until key-down */
+    CPU2_Delay_Ms(5);
 
     /* Put radio in STDBY_XOSC: 32 MHz TCXO runs continuously without shutting down.
      * Avoid redundant SUBGRF_SetSwitch()/SMPS_DRIVE_SETTING_MAX surges here, which
@@ -362,23 +364,24 @@ void Satellite_CW_Prepare(void) {
     SUBGRF_ClearIrqStatus(IRQ_RADIO_ALL);
     SUBGRF_SetPacketType(PACKET_TYPE_GFSK);
     SUBGRF_SetRfFrequency(s_config.radio.txFrequency);
-    SUBGRF_SetPaConfig(0x04, 0x00, 0x01, 0x01); /* RFO_LP PA configuration (deviceSel=0x01, hpMax=0x00) */
-    SUBGRF_SetTxParams(pa_sel, power, RADIO_RAMP_200_US); /* soft ramp: smaller supply current step */
-    SUBGRF_WriteRegister(REG_OCP, 0x38); /* 160 mA max current limit for full 14 dBm RF saturation */
+    SUBGRF_SetTxParams(pa_sel, power, RADIO_RAMP_200_US); /* sets optimal paDutyCycle & txPwr for target power */
     Satellite_Log_PaPins("CW");
 }
 
 void Satellite_CW_CarrierOn(void) {
-    int8_t power = RADIO_TX_POWER_DBM;
-    SUBGRF_SetPaConfig(0x04, 0x00, 0x01, 0x01); /* RFO_LP (+14 dBm) */
-    SUBGRF_SetTxParams(RFO_LP, power, RADIO_RAMP_200_US); /* soft ramp: smaller supply current step */
-    SUBGRF_WriteRegister(REG_OCP, 0x38);
+    /* Power ON 3.3V external PA (PC2) only during active key-down dit/dah */
+    if (RBI_IsPAEnabled()) {
+        HAL_GPIO_WritePin(AMP_3V3_EN_PORT, AMP_3V3_EN_PIN, GPIO_PIN_SET);
+        for (volatile uint32_t i = 0; i < 1250; i++) { __NOP(); } /* ~200 us bias settle @ 24 MHz */
+    }
     SUBGRF_SetTxContinuousWave();
 }
 
 void Satellite_CW_CarrierOff(void) {
-    /* Return to STDBY_XOSC: cuts RF carrier immediately while keeping 32MHz TCXO running */
+    /* Cut RF carrier immediately (keep 32 MHz TCXO in STDBY_XOSC) and power OFF 3.3V PA (PC2)
+     * to eliminate PA quiescent bias current during Morse silent gaps (~55% of beacon time). */
     SUBGRF_SetStandby(STDBY_XOSC);
+    HAL_GPIO_WritePin(AMP_3V3_EN_PORT, AMP_3V3_EN_PIN, GPIO_PIN_RESET);
 }
 
 void Satellite_CW_Finish(void) {
@@ -751,7 +754,7 @@ bool Satellite_Send_CW_Beacon(uint32_t cycle,
                               uint32_t inter_str_delay_ms) {
     if (!callsign) callsign = SAT_CFG_DEFAULT_CW_CALLSIGN;
     if (!msg) msg = "";
-    if (unit_ms == 0) unit_ms = 80;
+    if (unit_ms == 0) unit_ms = 60;
 
     int8_t power = (s_config.txPowerDbm != 0) ? s_config.txPowerDbm : RADIO_TX_POWER_DBM;
 
@@ -820,7 +823,7 @@ bool Satellite_Run_CW_Session_Ex(uint32_t cycle,
     }
 
     if (!callsign) callsign = SAT_CFG_DEFAULT_CW_CALLSIGN;
-    if (unit_ms == 0) unit_ms = 80;
+    if (unit_ms == 0) unit_ms = 60;
 
     int8_t power = (s_config.txPowerDbm != 0) ? s_config.txPowerDbm : RADIO_TX_POWER_DBM;
 
