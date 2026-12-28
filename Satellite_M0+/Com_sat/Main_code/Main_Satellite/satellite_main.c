@@ -745,9 +745,9 @@ int main(void) {
                     uart1_printf("\r\n[M0+] CW1 DONE -> RX %lus\r\n",
                                  (unsigned long)(SAT_LISTEN_DURATION_MS / 1000UL));
                 } else {
-                    /* Format and transmit CW2 (Currents & Status Flags; watch_dog_reset removed) */
+                    /* Format and transmit CW2 (Currents & Status Flags; all units & watch_dog_reset removed) */
                     snprintf(cwBeaconlive_msg2, sizeof(cwBeaconlive_msg2),
-                             "%s%d.%02dA %s%d.%02dA %s%d.%02dA %d %d",
+                             "%s%d.%02d %s%d.%02d %s%d.%02d %d %d",
                              (b2_data[0] < 0) ? "-" : "", (int)ABS(b2_data[0] / 100), (int)ABS(b2_data[0] % 100),
                              (b2_data[1] < 0) ? "-" : "", (int)ABS(b2_data[1] / 100), (int)ABS(b2_data[1] % 100),
                              (b2_data[2] < 0) ? "-" : "", (int)ABS(b2_data[2] / 100), (int)ABS(b2_data[2] % 100),
