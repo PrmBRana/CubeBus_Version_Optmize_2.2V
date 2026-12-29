@@ -636,7 +636,14 @@ int main(void) {
 
     RadioApp_Init(&SatelliteProfile, &events);
     RadioApp_SetPaSelect(RFO_LP);
-    RadioApp_StartRx();
+    if (sat_get_power_mode() != SAT_POWER_MODE_CRITICAL) {
+        RadioApp_StartRx();
+    } else {
+        SleepParams_t slp = { .Value = 0 };
+        slp.Fields.WarmStart = 1;
+        SUBGRF_SetSleep(slp);
+        Satellite_SetRFSwitch(RBI_SWITCH_OFF);
+    }
 
     /* Wait for the first LIVE ADC1/ADC2/IMU telemetry from the M4 (obc_main)
        so CW1 does not key the hard-coded defaults. */
@@ -681,21 +688,28 @@ int main(void) {
                 static bool s_was_critical = false;
 
                 if (sat_get_power_mode() == SAT_POWER_MODE_CRITICAL) {
-                    /* Critical mode (<3.70V): stop CW, stop RX, turn off TCXO (STDBY_RC) & RF switch until >=4.00V */
-                    SUBGRF_SetStandby(STDBY_RC);
-                    Satellite_SetRFSwitch(RBI_SWITCH_OFF);
-                    if (!s_was_critical || s_crit_sec >= 10U) {
+                    /* Critical mode (<3.70V): put SX1262 into deep warm-sleep (~1 uA),
+                     * turn OFF RF switch & PAs, and sleep via __WFI() until >=4.00V */
+                    if (!s_was_critical) {
+                        SleepParams_t slp = { .Value = 0 };
+                        slp.Fields.WarmStart = 1;
+                        SUBGRF_SetSleep(slp);
+                        Satellite_SetRFSwitch(RBI_SWITCH_OFF);
+                        uart1_puts("[M0+ CRIT <3.70V] RADIO SLEEP\r\n");
+                        s_was_critical = true;
                         s_crit_sec = 0;
-                        uart1_puts("[M0+ CRIT <3.70V]\r\n");
                     }
                     s_crit_sec++;
-                    s_was_critical = true;
                     CPU2_Delay_Ms(1000);
                     break;
                 }
                 if (s_was_critical) {
                     s_was_critical = false;
                     s_crit_sec = 0;
+                    SUBGRF_SetStandby(STDBY_RC);
+                    CPU2_Delay_Ms(5);
+                    RadioApp_Init(&SatelliteProfile, &events);
+                    RadioApp_SetPaSelect(RFO_LP);
                     uart1_puts("[M0+ REC >=4.00V] CW/RX ON\r\n");
                 }
 

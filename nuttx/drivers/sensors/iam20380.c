@@ -420,6 +420,12 @@ int iam20380_initialize(FAR struct spi_dev_s *spi,
   syslog(LOG_INFO,
          "IAM20380: %s initialized OK (125 Hz, +/-250 dps, burst clk=%u Hz)\n",
          iam20380_id_name(whoami), (unsigned int)iam20380_data_freq());
+
+  /* Enter sleep immediately after init (~8 uA) until first iam20380_read() */
+
+  iam20380_write_reg(spi, IAM20380_REG_PWR_MGMT_1,
+                     0x40u | IAM20380_PWR1_CLKSEL_AUTO);
+
   return OK;
 }
 

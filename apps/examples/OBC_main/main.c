@@ -2209,7 +2209,7 @@ static void lpuart1_pc0_pc1_hw_setup(void)
   WL55_LPUART1_CR2   = 0;
   WL55_LPUART1_CR3   = (1UL << 12); /* OVRDIS */
   WL55_LPUART1_PRESC = 0;
-  WL55_LPUART1_BRR   = 53333UL;     /* (256 * 24,000,000) / 115,200 */
+  WL55_LPUART1_BRR   = 35556UL;     /* (256 * 16,000,000) / 115,200 */
   WL55_LPUART1_CR1   = (1UL << 29); /* FIFOEN must be set while UE=0 (RM0453) */
   WL55_LPUART1_RQR   = (1UL << 3);  /* RXFRQ: flush hardware RX */
   WL55_LPUART1_ICR   = 0xFFFFFFFFUL;
@@ -7642,10 +7642,10 @@ int obc_main_main(int argc, char *argv[])
       sat_check_24h_global_reset(&global_reset_ts);
 
       /**********************************************************************
-       * Main loop period: 100 ms (10 Hz) to reduce M4 wakeups & power
+       * Main loop period: 100 ms in NORMAL, 500 ms in CRITICAL to save power
        **********************************************************************/
 
-      usleep(100000);
+      usleep((sat_get_power_mode() == SAT_POWER_MODE_CRITICAL) ? 500000 : 100000);
     }
 
   return 0;

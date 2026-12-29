@@ -39,35 +39,18 @@
 
 #define STM32WL5_XTAL_FREQ           32000000ul
 
-/* Use the HSE */
+/* Use HSI16 (16 MHz) directly with PLL OFF + VOS Range 2 (1.0V) + SMPS ON:
+ * - Eliminates 96 MHz PLL power & continuous 32 MHz TCXO draw when radio sleeps
+ * - SX1262 Sub-GHz radio still controls its own 32 MHz TCXO independently for RF TX/RX
+ * - 0 Flash wait states (<= 18 MHz) and VOS Range 2 (<= 16 MHz)
+ */
 
-#define STM32WL5_BOARD_USEHSE        1
+#define STM32WL5_BOARD_USEHSI        1
+#define STM32WL5_BOARD_NO_PLL        1
+#define STM32WL5_BOARD_ENABLE_SMPS   1
 
-/* HSE source is a TCXO crystal which needs to be first powered on */
-
-#define STM32WL5_BOARD_USETCXO
-
-/* Prescaler common to all PLL inputs */
-
-#define STM32WL5_PLLCFG_PLLM         RCC_PLLCFG_PLLM(2)  /* 32MHz / 2 = 16MHz */
-
-/* 'main' PLL config; we use this to generate our system clock */
-
-/* disable unused pll clocks */
-
-#define STM32WL5_PLLCFG_PLLP         0
-#undef  STM32WL5_PLLCFG_PLLP_ENABLED
-#define STM32WL5_PLLCFG_PLLQ         0
-#undef  STM32WL5_PLLCFG_PLLQ_ENABLED
-
-/* further multiplicate source for system clock */
-
-#define STM32WL5_PLLCFG_PLLN         RCC_PLLCFG_PLLN(6)  /* 16MHz * 6 = 96MHz */
-#define STM32WL5_PLLCFG_PLLR         RCC_PLLCFG_PLLR(4)  /* 96MHz / 4 = 24MHz */
-#define STM32WL5_PLLCFG_PLLR_ENABLED
-
-/* Resulting system clock is 24MHz (keeps VOS Range 1 @ 1.2V for RF PA transient stability) */
-#define STM32WL5_SYSCLK_FREQUENCY    24000000ul
+/* Resulting system clock is 16 MHz directly from HSI16 (no PLL) */
+#define STM32WL5_SYSCLK_FREQUENCY    16000000ul
 
 /* Configure the HCLK divisor (for the AHB bus, core, memory, and DMA */
 

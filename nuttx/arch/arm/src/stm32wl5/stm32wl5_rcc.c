@@ -738,6 +738,19 @@ void stm32wl5_stdclockconfig(void)
     {
     }
 
+#ifdef STM32WL5_BOARD_ENABLE_SMPS
+  /* Enable STM32WL55 internal SMPS buck converter (cuts MCU/radio core power 35-45%) */
+
+  modifyreg32(STM32WL5_PWR_CR5, 0, PWR_CR5_SMPSEN);
+  for (uint32_t smps_wait = 0; smps_wait < 100000U; smps_wait++)
+    {
+      if ((getreg32(STM32WL5_PWR_SR2) & PVR_SR2_SMPSRDY) != 0)
+        {
+          break;
+        }
+    }
+#endif
+
   /* Set the HCLK source/divider */
 
   regval  = getreg32(STM32WL5_RCC_CFGR);
@@ -768,6 +781,36 @@ void stm32wl5_stdclockconfig(void)
   putreg32(regval, STM32WL5_RCC_CFGR);
 #endif
 
+#ifdef STM32WL5_BOARD_NO_PLL
+  /* Configure flash wait states according to manual (0 WS for <= 18 MHz) */
+
+  if (STM32WL5_HCLK3_FREQUENCY <= 18000000 /* 18MHz */)
+    {
+      regval = FLASH_ACR_LATENCY_0;
+    }
+  else if (STM32WL5_HCLK3_FREQUENCY <= 36000000 /* 36MHz */)
+    {
+      regval = FLASH_ACR_LATENCY_1;
+    }
+  else /* STM32WL5_HCLK3_FREQUENCY <= 48MHz */
+    {
+      regval = FLASH_ACR_LATENCY_2;
+    }
+
+  putreg32(regval, STM32WL5_FLASH_ACR);
+
+  /* Select HSI16 directly as system clock (PLL stays OFF to save power) */
+
+  regval  = getreg32(STM32WL5_RCC_CFGR);
+  regval &= ~RCC_CFGR_SW_MASK;
+  regval |= RCC_CFGR_SW_HSI16;
+  putreg32(regval, STM32WL5_RCC_CFGR);
+
+  while ((getreg32(STM32WL5_RCC_CFGR) & RCC_CFGR_SWS_MASK) !=
+         RCC_CFGR_SWS_HSI16)
+    {
+    }
+#else
   /* Set the PLL source and main divider */
 
   regval  = getreg32(STM32WL5_RCC_PLLCFG);
@@ -848,6 +891,7 @@ void stm32wl5_stdclockconfig(void)
          RCC_CFGR_SWS_PLL)
     {
     }
+#endif /* STM32WL5_BOARD_NO_PLL */
 
 #if defined(CONFIG_STM32WL5_IWDG) || defined(CONFIG_STM32WL5_RTC_LSICLOCK)
   /* Low speed internal clock source LSI */
