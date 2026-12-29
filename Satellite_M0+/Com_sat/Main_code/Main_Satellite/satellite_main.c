@@ -652,6 +652,9 @@ int main(void) {
                      (unsigned long)(SAT_FIRST_TELEM_WAIT_MS / 1000UL));
         uint32_t wait_start = HAL_GetTick();
         while ((HAL_GetTick() - wait_start) < SAT_FIRST_TELEM_WAIT_MS) {
+            if (sat_get_power_mode() == SAT_POWER_MODE_CRITICAL) {
+                break;
+            }
             if (Satellite_Drain_Telemetry(b1_data, b2_data)) {
                 s_live_telem_seen = true;
                 CPU2_Delay_Ms(200);                        /* let B2 follow B1 */
@@ -782,6 +785,11 @@ int main(void) {
                                  (unsigned long)(SAT_LISTEN_DURATION_MS / 1000UL));
                 }
 
+                /* If CRITICAL triggered mid-CW, stay in STATE_CW to enter RADIO SLEEP immediately */
+                if (sat_get_power_mode() == SAT_POWER_MODE_CRITICAL) {
+                    break;
+                }
+
                 /* After CW, arm RX and enter command listen window */
                 listen_start_tick = HAL_GetTick();
                 RadioApp_StartRx();
@@ -803,7 +811,7 @@ int main(void) {
             case STATE_COMMAND_LISTEN: {
                 if (sat_get_power_mode() == SAT_POWER_MODE_CRITICAL) {
                     /* Critical mode (<3.70V): stop listening and wait in STATE_CW */
-                    SUBGRF_SetStandby(STDBY_XOSC);
+                    SUBGRF_SetStandby(STDBY_RC);
                     Satellite_SetRFSwitch(RBI_SWITCH_OFF);
                     app_state = STATE_CW;
                     break;
@@ -856,7 +864,7 @@ int main(void) {
 
                     if (sat_get_power_mode() == SAT_POWER_MODE_CRITICAL) {
                     /* Critical mode (<3.70V): stop CW and stop listening until >=4.00V */
-                    SUBGRF_SetStandby(STDBY_XOSC);
+                    SUBGRF_SetStandby(STDBY_RC);
                     Satellite_SetRFSwitch(RBI_SWITCH_OFF);
                     app_state = STATE_CW;
                     CPU2_Delay_Ms(1000);

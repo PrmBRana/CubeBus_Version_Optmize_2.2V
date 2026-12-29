@@ -717,6 +717,11 @@ void stm32wl5_stdclockconfig(void)
   regval = getreg32(STM32WL5_PWR_CR1);
   regval &= ~PWR_CR1_VOS_MASK;
 
+#ifdef STM32WL5_BOARD_FORCE_VOS1
+  /* Keep VOS Range 1 (1.2V) for Flash 0-WS timing margin and RF PA transient stability */
+
+  regval |= PWR_CR1_VOS_RANGE1;
+#else
   if (STM32WL5_SYSCLK_FREQUENCY <= 16000000)
     {
       /* set low power range for frequencies <= 16MHz */
@@ -729,6 +734,7 @@ void stm32wl5_stdclockconfig(void)
 
       regval |= PWR_CR1_VOS_RANGE1;
     }
+#endif
 
   putreg32(regval, STM32WL5_PWR_CR1);
 
@@ -782,8 +788,10 @@ void stm32wl5_stdclockconfig(void)
 #endif
 
 #ifdef STM32WL5_BOARD_NO_PLL
-  /* Configure flash wait states according to manual (0 WS for <= 18 MHz) */
+  /* Configure flash wait states according to RM0453 Table 14 for the active VOS range,
+   * while enabling Prefetch, Instruction Cache, and Data Cache to minimize Flash power. */
 
+#ifdef STM32WL5_BOARD_FORCE_VOS1
   if (STM32WL5_HCLK3_FREQUENCY <= 18000000 /* 18MHz */)
     {
       regval = FLASH_ACR_LATENCY_0;
@@ -796,8 +804,31 @@ void stm32wl5_stdclockconfig(void)
     {
       regval = FLASH_ACR_LATENCY_2;
     }
+#else
+  /* VOS Range 2 (1.0V): 0 WS <= 6 MHz, 1 WS <= 12 MHz, 2 WS <= 16 MHz */
+  if (STM32WL5_HCLK3_FREQUENCY <= 6000000 /* 6MHz */)
+    {
+      regval = FLASH_ACR_LATENCY_0;
+    }
+  else if (STM32WL5_HCLK3_FREQUENCY <= 12000000 /* 12MHz */)
+    {
+      regval = FLASH_ACR_LATENCY_1;
+    }
+  else
+    {
+      regval = FLASH_ACR_LATENCY_2;
+    }
+#endif
 
-  putreg32(regval, STM32WL5_FLASH_ACR);
+  modifyreg32(STM32WL5_FLASH_ACR,
+              FLASH_ACR_LATENCY_MASK,
+              regval | FLASH_ACR_PRFTEN | FLASH_ACR_ICEN | FLASH_ACR_DCEN);
+
+  /* RM0453 Section 3.3.3: read back FLASH_ACR to verify wait states applied */
+
+  while ((getreg32(STM32WL5_FLASH_ACR) & FLASH_ACR_LATENCY_MASK) != regval)
+    {
+    }
 
   /* Select HSI16 directly as system clock (PLL stays OFF to save power) */
 

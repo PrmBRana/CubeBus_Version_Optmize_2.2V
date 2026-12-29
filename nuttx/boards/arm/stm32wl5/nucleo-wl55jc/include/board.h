@@ -39,15 +39,16 @@
 
 #define STM32WL5_XTAL_FREQ           32000000ul
 
-/* Use HSI16 (16 MHz) directly with PLL OFF + VOS Range 2 (1.0V) + SMPS ON:
+/* Use HSI16 (16 MHz) directly with PLL OFF + VOS Range 1 (1.2V) + LDO:
  * - Eliminates 96 MHz PLL power & continuous 32 MHz TCXO draw when radio sleeps
  * - SX1262 Sub-GHz radio still controls its own 32 MHz TCXO independently for RF TX/RX
- * - 0 Flash wait states (<= 18 MHz) and VOS Range 2 (<= 16 MHz)
+ * - Forces VOS Range 1 (1.2V) so 0 Flash wait states is legal (<= 18 MHz per RM0453)
+ *   and prevents CPU2 HardFault / stuck hangs during 3.3V PA (PC2) turn-on transients
  */
 
 #define STM32WL5_BOARD_USEHSI        1
 #define STM32WL5_BOARD_NO_PLL        1
-#define STM32WL5_BOARD_ENABLE_SMPS   1
+#define STM32WL5_BOARD_FORCE_VOS1    1
 
 /* Resulting system clock is 16 MHz directly from HSI16 (no PLL) */
 #define STM32WL5_SYSCLK_FREQUENCY    16000000ul

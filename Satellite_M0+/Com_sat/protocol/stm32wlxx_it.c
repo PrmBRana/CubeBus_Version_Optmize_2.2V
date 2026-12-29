@@ -165,6 +165,11 @@ void Default_Handler_C(void)
 
 void HardFault_Handler_C(uint32_t *stack_frame)
 {
+    /* Immediately cut all external PAs and 5V DC/DC (PA0, PC2, PC3) so a fault
+     * can never leave an amplifier drawing high current before reset. */
+    GPIOA->BSRR = (uint32_t)DCDC_5V_EN_PIN << 16U;
+    GPIOC->BSRR = ((uint32_t)(AMP_3V3_EN_PIN | AMP_5V_EN_PIN | FE_CTRL1_PIN | FE_CTRL2_PIN)) << 16U;
+
     (*(volatile uint32_t *)0x58000160UL) |= (1UL << 14); /* RCC_C2APB2ENR USART1 */
     (*(volatile uint32_t *)0x40013820UL) = 0xFFFFFFFFUL; /* USART1_ICR */
     (*(volatile uint32_t *)0x40013800UL) |= (1UL << 0) | (1UL << 3); /* UE | TE */

@@ -313,6 +313,29 @@ int32_t RBI_ConfigRFSwitch(RBI_Switch_TypeDef Config)
     return 0;
 }
 
+__attribute__((section(".RamFunc"), noinline))
+void RBI_Set3V3PA_Safe(uint8_t enable)
+{
+    RCC->C2AHB2ENR |= RCC_C2AHB2ENR_GPIOCEN;
+    if (enable && s_pa_enabled)
+    {
+        uint32_t primask = __get_PRIMASK();
+        __disable_irq();
+        rbi_gpio_write(AMP_3V3_EN_PORT, AMP_3V3_EN_PIN, GPIO_PIN_SET);
+        __DSB();
+        for (volatile uint32_t i = 0; i < 1000; i++) { __NOP(); } /* ~200 us settle @ 16 MHz */
+        if (!primask)
+        {
+            __enable_irq();
+        }
+    }
+    else
+    {
+        rbi_gpio_write(AMP_3V3_EN_PORT, AMP_3V3_EN_PIN, GPIO_PIN_RESET);
+        __DSB();
+    }
+}
+
 int32_t RBI_GetTxConfig(void)
 {
     /* Satellite uses SX1262 RFO_LP (PB2 / Low Power) wired to external 3.3V and 5V PAs */

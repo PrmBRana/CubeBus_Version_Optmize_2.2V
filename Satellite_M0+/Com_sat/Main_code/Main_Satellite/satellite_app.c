@@ -342,18 +342,15 @@ void Satellite_CW_Prepare(void) {
     Satellite_SetDCDCHold(false);
 
     /* CW always uses the 3.3V PA (PC2); 5V DC/DC (PA0) and 5V PA (PC3) stay OFF.
-     * Ensure 5V rails are off and settled before enabling the 3.3V PA load. */
-    uart1_puts(">>> CW PREPARE: 3.3V PA (PC2=1, 5V PA OFF PC3=0, 5V Boost OFF PA0=0)\r\n");
-    HAL_GPIO_WritePin(AMP_5V_EN_PORT, AMP_5V_EN_PIN, GPIO_PIN_RESET); /* PC3 = 0 (5V PA OFF) */
-    RBI_Enable5VDCDC(0);                                               /* PA0 = 0 (5V Boost OFF) */
-    CPU2_Delay_Ms(10); /* Settle supply rail before biasing 3.3V PA */
-
-    /* Configure RF Switch for CW TX path, then keep 3.3V PA (PC2) OFF until CarrierOn()
-     * so PA quiescent bias current is NOT wasted during silent gaps. */
+     * Keep PC2 OFF until CarrierOn() so PA bias is not wasted during silent gaps. */
+    uart1_puts(">>> CW PREPARE (3.3V PA)\r\n");
+    HAL_GPIO_WritePin(AMP_5V_EN_PORT, AMP_5V_EN_PIN, GPIO_PIN_RESET);
+    RBI_Enable5VDCDC(0);
+    RBI_Set3V3PA_Safe(0);
     RBI_SetTxSwitchConfig(RBI_SWITCH_RFO_LP);
-    Satellite_SetRFSwitch(RBI_SWITCH_RFO_LP);
-    HAL_GPIO_WritePin(AMP_3V3_EN_PORT, AMP_3V3_EN_PIN, GPIO_PIN_RESET); /* PC2 = 0 until key-down */
-    CPU2_Delay_Ms(5);
+    HAL_GPIO_WritePin(FE_CTRL1_PORT, FE_CTRL1_PIN, GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(FE_CTRL2_PORT, FE_CTRL2_PIN, GPIO_PIN_SET);
+    CPU2_Delay_Ms(10);
 
     /* Put radio in STDBY_XOSC: 32 MHz TCXO runs continuously without shutting down.
      * Avoid redundant SUBGRF_SetSwitch()/SMPS_DRIVE_SETTING_MAX surges here, which
@@ -369,11 +366,8 @@ void Satellite_CW_Prepare(void) {
 }
 
 void Satellite_CW_CarrierOn(void) {
-    /* Power ON 3.3V external PA (PC2) only during active key-down dit/dah */
-    if (RBI_IsPAEnabled()) {
-        HAL_GPIO_WritePin(AMP_3V3_EN_PORT, AMP_3V3_EN_PIN, GPIO_PIN_SET);
-        for (volatile uint32_t i = 0; i < 1250; i++) { __NOP(); } /* ~200 us bias settle @ 24 MHz */
-    }
+    /* Power ON 3.3V external PA (PC2) from SRAM (.RamFunc) with IRQ masked during transient */
+    RBI_Set3V3PA_Safe(1);
     SUBGRF_SetTxContinuousWave();
 }
 
@@ -381,17 +375,18 @@ void Satellite_CW_CarrierOff(void) {
     /* Cut RF carrier immediately (keep 32 MHz TCXO in STDBY_XOSC) and power OFF 3.3V PA (PC2)
      * to eliminate PA quiescent bias current during Morse silent gaps (~55% of beacon time). */
     SUBGRF_SetStandby(STDBY_XOSC);
-    HAL_GPIO_WritePin(AMP_3V3_EN_PORT, AMP_3V3_EN_PIN, GPIO_PIN_RESET);
+    RBI_Set3V3PA_Safe(0);
 }
 
 void Satellite_CW_Finish(void) {
     SUBGRF_SetStandby(STDBY_RC);
     Radio.Standby();
-    /* Deassert 5V DC/DC; 5V PA OFF (PC3=0); 3.3V PA OFF in RX (PC2=0); switch RF to RX */
+    /* Deassert 5V DC/DC; 5V PA OFF (PC3=0); 3.3V PA OFF (PC2=0) */
     HAL_GPIO_WritePin(DCDC_5V_EN_PORT, DCDC_5V_EN_PIN, GPIO_PIN_RESET);
-    HAL_GPIO_WritePin(AMP_5V_EN_PORT, AMP_5V_EN_PIN, GPIO_PIN_RESET);   /* PC3 = 0 (5V PA OFF) */
-    HAL_GPIO_WritePin(AMP_3V3_EN_PORT, AMP_3V3_EN_PIN, GPIO_PIN_RESET); /* PC2 = 0 (3.3V PA OFF in RX) */
-    Satellite_SetRFSwitch(RBI_SWITCH_RX);
+    HAL_GPIO_WritePin(AMP_5V_EN_PORT, AMP_5V_EN_PIN, GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(AMP_3V3_EN_PORT, AMP_3V3_EN_PIN, GPIO_PIN_RESET);
+    Satellite_SetRFSwitch((sat_get_power_mode() == SAT_POWER_MODE_CRITICAL)
+                          ? RBI_SWITCH_OFF : RBI_SWITCH_RX);
     SUBGRF_SetDioIrqParams(IRQ_RADIO_NONE, IRQ_RADIO_NONE, IRQ_RADIO_NONE, IRQ_RADIO_NONE);
     SUBGRF_ClearIrqStatus(IRQ_RADIO_ALL);
     tx_busy = 0;
@@ -530,6 +525,11 @@ void Satellite_CW_SendChar(char c, uint32_t unit_ms) {
 void Satellite_CW_SendString(const char *str, uint32_t unit_ms) {
     if (!str) return;
     while (*str) {
+        if (sat_get_power_mode() == SAT_POWER_MODE_CRITICAL) {
+            uart1_puts("[CW] CRIT abort\r\n");
+            Satellite_CW_CarrierOff();
+            break;
+        }
         Satellite_CW_SendChar(*str, unit_ms);
         str++;
     }
@@ -758,21 +758,11 @@ bool Satellite_Send_CW_Beacon(uint32_t cycle,
 
     int8_t power = (s_config.txPowerDbm != 0) ? s_config.txPowerDbm : RADIO_TX_POWER_DBM;
 
-    uart1_puts("\r\n====================================\r\n");
-    uart1_printf(">>> [CYCLE #%lu: TRANSMITTING COMPLETE %s BEACON] <<<\r\n",
-                 (unsigned long)cycle, name ? name : "CW");
-    uart1_printf(" Downlink Frequency : %lu.%03lu MHz | Power: +%d dBm\r\n",
+    uart1_printf("\r\n>>> [CYCLE #%lu %s] %lu.%03lu MHz +%ddBm %lums \"%s\" \"%s\"\r\n",
+                 (unsigned long)cycle, name ? name : "CW",
                  (unsigned long)(s_config.radio.txFrequency / 1000000UL),
                  (unsigned long)((s_config.radio.txFrequency % 1000000UL) / 1000UL),
-                 power);
-    uart1_printf(" RF Switch          : %s (3.3V External PA PC2 / SO2)\r\n",
-                 (s_config.rfSwitchConfig == RBI_SWITCH_RFO_HP) ? "RBI_SWITCH_RFO_HP" : "RBI_SWITCH_RFO_LP");
-    uart1_puts(" 5V DC/DC (PA0)     : OFF\r\n");
-    uart1_puts(" Modulation         : Continuous Wave (CW / Carrier Keying)\r\n");
-    uart1_printf(" Morse Unit         : %lu ms\r\n", (unsigned long)unit_ms);
-    uart1_printf(" Callsign           : \"%s\"\r\n", callsign);
-    uart1_printf(" Payload Message    : \"%s\"\r\n", msg);
-    uart1_puts("====================================\r\n");
+                 power, (unsigned long)unit_ms, callsign, msg);
 
     Satellite_CW_Prepare();
 
@@ -792,13 +782,15 @@ bool Satellite_Send_CW_Beacon(uint32_t cycle,
     Satellite_CW_SendString(callsign, unit_ms);
 
     /* 2. Gap between Callsign and Payload Message */
-    if (inter_str_delay_ms > 0) {
+    if (inter_str_delay_ms > 0 && sat_get_power_mode() != SAT_POWER_MODE_CRITICAL) {
         CPU2_Delay_Ms(inter_str_delay_ms);
     }
 
-    /* 3. Transmit Payload Message completely */
-    uart1_printf("[CW] Keying Payload \"%s\"...\r\n", msg);
-    Satellite_CW_SendString(msg, unit_ms);
+    /* 3. Transmit Payload Message completely (skip if CRITICAL abort) */
+    if (sat_get_power_mode() != SAT_POWER_MODE_CRITICAL) {
+        uart1_printf("[CW] Keying Payload \"%s\"...\r\n", msg);
+        Satellite_CW_SendString(msg, unit_ms);
+    }
 
     /* 4. Complete CW transmission and power down PA */
     Satellite_CW_Finish();

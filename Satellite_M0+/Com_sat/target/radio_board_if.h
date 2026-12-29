@@ -197,6 +197,12 @@ int32_t RBI_DeInit(void);
 int32_t RBI_ConfigRFSwitch(RBI_Switch_TypeDef Config);
 
 /**
+  * @brief  Safely enable/disable the 3.3V external PA (PC2) from SRAM (.RamFunc)
+  *         with interrupts masked during the supply turn-on transient.
+  */
+void RBI_Set3V3PA_Safe(uint8_t enable);
+
+/**
   * @brief  Return Board Configuration
   * @retval RBI_CONF_RFO_LP_HP
   * @retval RBI_CONF_RFO_LP

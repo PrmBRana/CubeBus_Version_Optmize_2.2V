@@ -498,6 +498,71 @@ static void *telemetry_thread(void *arg)
  *   if it previously failed.
  ****************************************************************************/
 
+static void update_power_mode_from_vbat(float batt_v)
+{
+  static bool s_pwr_mode_inited = false;
+  bool had_valid_state = (SHARED_STATUS->magic == SHARED_STATUS_MAGIC);
+  uint32_t prev_mode = sat_get_power_mode();
+  if (prev_mode > SAT_POWER_MODE_CRITICAL)
+    {
+      prev_mode = SAT_POWER_MODE_NORMAL;
+    }
+
+  uint32_t new_mode = prev_mode;
+  if (!s_pwr_mode_inited)
+    {
+      s_pwr_mode_inited = true;
+      if (batt_v < 3.70f)
+        {
+          new_mode = SAT_POWER_MODE_CRITICAL;
+        }
+      else if (had_valid_state && prev_mode == SAT_POWER_MODE_CRITICAL && batt_v < 4.00f)
+        {
+          /* Preserve CRITICAL hysteresis across warm resets until V_bat >= 4.00 V */
+          new_mode = SAT_POWER_MODE_CRITICAL;
+        }
+      else
+        {
+          new_mode = SAT_POWER_MODE_NORMAL;
+        }
+    }
+  else if (batt_v < 3.70f)
+    {
+      new_mode = SAT_POWER_MODE_CRITICAL;
+    }
+  else if (prev_mode == SAT_POWER_MODE_CRITICAL)
+    {
+      if (batt_v >= 4.00f)
+        {
+          new_mode = SAT_POWER_MODE_NORMAL;
+        }
+    }
+  else /* SAT_POWER_MODE_NORMAL */
+    {
+      new_mode = SAT_POWER_MODE_NORMAL;
+    }
+
+  sat_set_power_mode(new_mode, (uint32_t)(batt_v * 1000.0f));
+  if (new_mode != prev_mode || (!had_valid_state && new_mode == SAT_POWER_MODE_CRITICAL))
+    {
+      const char *mname = (new_mode == SAT_POWER_MODE_NORMAL) ? "NORMAL (>=4.00V recovery)" :
+                                                                "CRITICAL (<3.70V)";
+      printf("[OBC_MAIN] [POWER_MODE] Transition -> %s (V_bat=%.2f V)\n",
+             mname, (double)batt_v);
+    }
+}
+
+static void poll_battery_power_mode(void)
+{
+  uint16_t adc1_data[ADS7953_CHANNELS];
+  int ret = read_adc_chip(ADC1_DEVPATH, adc1_data);
+  if (ret > 0 && !adc_data_is_null(adc1_data, ADS7953_CHANNELS))
+    {
+      float batt_v = convert_channel(adc1_data[0], &g_adc1_cfg[0], NULL, NULL);
+      update_power_mode_from_vbat(batt_v);
+    }
+}
+
 static void perform_telemetry_cycle(void)
 {
   uint16_t adc1_data[ADS7953_CHANNELS];
@@ -573,52 +638,8 @@ static void perform_telemetry_cycle(void)
 
       display_adc1_telemetry(adc1_data);
 
-      if (true)
-        {
-          static bool s_pwr_mode_inited = false;
-          float batt_v = convert_channel(adc1_data[0], &g_adc1_cfg[0], NULL, NULL);
-          uint32_t prev_mode = sat_get_power_mode();
-          if (prev_mode > SAT_POWER_MODE_CRITICAL)
-            {
-              prev_mode = SAT_POWER_MODE_NORMAL;
-            }
-          uint32_t new_mode = prev_mode;
-          if (!s_pwr_mode_inited)
-            {
-              s_pwr_mode_inited = true;
-              if (batt_v < 3.70f)
-                {
-                  new_mode = SAT_POWER_MODE_CRITICAL;
-                }
-              else
-                {
-                  new_mode = SAT_POWER_MODE_NORMAL;
-                }
-            }
-          else if (batt_v < 3.70f)
-            {
-              new_mode = SAT_POWER_MODE_CRITICAL;
-            }
-          else if (prev_mode == SAT_POWER_MODE_CRITICAL)
-            {
-              if (batt_v >= 4.00f)
-                {
-                  new_mode = SAT_POWER_MODE_NORMAL;
-                }
-            }
-          else /* SAT_POWER_MODE_NORMAL */
-            {
-              new_mode = SAT_POWER_MODE_NORMAL;
-            }
-          sat_set_power_mode(new_mode, (uint32_t)(batt_v * 1000.0f));
-          if (new_mode != prev_mode)
-            {
-              const char *mname = (new_mode == SAT_POWER_MODE_NORMAL) ? "NORMAL (>=4.00V recovery)" :
-                                                                        "CRITICAL (<3.70V)";
-              printf("[OBC_MAIN] [POWER_MODE] Transition -> %s (V_bat=%.2f V)\n",
-                     mname, (double)batt_v);
-            }
-        }
+      update_power_mode_from_vbat(
+        convert_channel(adc1_data[0], &g_adc1_cfg[0], NULL, NULL));
     }
   else
     {
@@ -7569,9 +7590,11 @@ int obc_main_main(int argc, char *argv[])
          TELEMETRY_INTERVAL_SEC);
 
   struct timespec last_telem_ts;
+  struct timespec last_pwr_ts;
   struct timespec global_reset_ts;
   bool first_telem = true;
   memset(&last_telem_ts, 0, sizeof(last_telem_ts));
+  memset(&last_pwr_ts, 0, sizeof(last_pwr_ts));
   clock_gettime(CLOCK_MONOTONIC, &global_reset_ts);
   sat_global_reset_bkp_init();
 
@@ -7614,6 +7637,22 @@ int obc_main_main(int argc, char *argv[])
       process_ground_commands();
 
       /**********************************************************************
+       * Fast battery power-mode check (every 5 s) so NORMAL <-> CRITICAL
+       * transitions occur immediately instead of waiting 90 s.
+       **********************************************************************/
+
+      if (!g_camera_capture_active && !first_telem)
+        {
+          struct timespec pwr_now_ts;
+          clock_gettime(CLOCK_MONOTONIC, &pwr_now_ts);
+          if ((pwr_now_ts.tv_sec - last_pwr_ts.tv_sec) >= 5)
+            {
+              last_pwr_ts = pwr_now_ts;
+              poll_battery_power_mode();
+            }
+        }
+
+      /**********************************************************************
        * Periodic telemetry (paused while M0+ downlinks or camera captures)
        **********************************************************************/
 
@@ -7628,6 +7667,7 @@ int obc_main_main(int argc, char *argv[])
               first_telem = false;
               perform_telemetry_cycle();
               clock_gettime(CLOCK_MONOTONIC, &last_telem_ts);
+              last_pwr_ts = last_telem_ts;
               printf("[TELEMETRY] Acquisition cycle completed, next in %d s\n",
                      TELEMETRY_INTERVAL_SEC);
             }
