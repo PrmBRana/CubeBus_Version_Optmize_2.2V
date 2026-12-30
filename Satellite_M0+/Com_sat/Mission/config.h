@@ -48,10 +48,10 @@ extern "C" {
  */
 /*
  * CW Morse drive (dBm) on RFO_LP into the 3.3V PA (PC2).
- * +8 dBm RFO_LP drive (paDutyCycle=0x01) + ~12 dB external 3.3V PA gain
- * produces ~+20 dBm at the antenna with significantly lower power draw.
+ * +10 dBm RFO_LP drive (paDutyCycle=0x02, txPwr=0x0A) + ~12 dB external 3.3V PA gain
+ * produces ~+22 dBm at the antenna with good link margin.
  */
-#define RADIO_TX_POWER_DBM             8
+#define RADIO_TX_POWER_DBM             10
 
 /*
  * GMSK ACK and data downlink drive into the 5V PA (PC3 + PA0 boost).

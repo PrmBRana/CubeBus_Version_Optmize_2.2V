@@ -817,14 +817,20 @@ int storage_consumer_run(void)
 
   for (;;)
     {
-      /* Sleep on semaphore (0% CPU). If idle for 5 seconds (longer than the
-       * 4 s EPDM silence timeout), unmount active partition so heap stays free.
-       */
-      struct timespec ts;
-      clock_gettime(CLOCK_REALTIME, &ts);
-      ts.tv_sec += 5;
-
-      int wret = sem_timedwait(&g_storage_items_sem, &ts);
+      /* Sleep on semaphore (0% CPU, 0 periodic wakeups when no partition is mounted).
+       * Only arm the 5 s auto-unmount timer while a partition is actively mounted. */
+      int wret;
+      if (g_active_part == STORAGE_PART_NONE || g_hold_mount)
+        {
+          wret = sem_wait(&g_storage_items_sem);
+        }
+      else
+        {
+          struct timespec ts;
+          clock_gettime(CLOCK_REALTIME, &ts);
+          ts.tv_sec += 5;
+          wret = sem_timedwait(&g_storage_items_sem, &ts);
+        }
       if (wret < 0 && errno == ETIMEDOUT && storage_rb_count() == 0)
         {
           /* Do NOT unmount a pre-mounted partition while a capture (Camera/EPDM/ADCS)

@@ -72,17 +72,14 @@ int find_blockdriver(FAR const char *pathname, int mountflags,
   int ret = 0; /* Assume success */
 
   DEBUGASSERT(pathname != NULL || ppinode != NULL);
-  printf("find_blockdriver: pathname=\"%s\"\n", pathname);
   finfo("pathname=\"%s\"\n", pathname);
 
   /* Find the inode registered with this pathname */
 
   SETUP_SEARCH(&desc, pathname, false);
-  printf("find_blockdriver: calling inode_find\n");
   ret = inode_find(&desc);
   if (ret < 0)
     {
-      printf("find_blockdriver: inode_find failed: %d\n", ret);
       ferr("ERROR: Failed to find %s\n", pathname);
       ret = -ENOENT;
       goto errout_with_search;
@@ -91,7 +88,6 @@ int find_blockdriver(FAR const char *pathname, int mountflags,
   /* Get the search results */
 
   inode = desc.node;
-  printf("find_blockdriver: found inode at %p\n", (void *)inode);
 
   /* Verify that the inode is a block driver. */
 
@@ -111,14 +107,12 @@ int find_blockdriver(FAR const char *pathname, int mountflags,
       ret = -ENOTBLK;
       goto errout_with_inode;
     }
-printf("find_blockdriver last: %s is a block driver\n", pathname);
 
   /* Make sure that the inode supports the requested access */
 
   if (!inode->u.i_bops || !inode->u.i_bops->read ||
       (!inode->u.i_bops->write && (mountflags & MS_RDONLY) == 0))
     {
-      printf("find_blockdriver: %s does not support requested access\n", pathname);
       ferr("ERROR: %s does not support requested access\n", pathname);
       ret = -EACCES;
       goto errout_with_inode;

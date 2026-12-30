@@ -740,16 +740,15 @@ int main(void) {
                              s_live_telem_seen ? "LIVE (M4 ADC1/ADC2/IMU)" : "DEFAULT (no M4 data yet)");
 
                 if (s_cw_step == 0) {
-                    /* Format and transmit CW1 (Voltages & Temperatures, no V/C units) */
+                    /* CW1: V_bat, V_sol, T_ant (int), T_bat (int); BPB temp removed */
                     snprintf(cwBeaconlive_msg1, sizeof(cwBeaconlive_msg1),
-                             "%d.%02d %d.%02d %d.%d %d.%d %d.%d",
+                             "%d.%02d %d.%02d %d %d",
                              b1_data[0] / 100, (int)ABS(b1_data[0] % 100),
                              b1_data[1] / 100, (int)ABS(b1_data[1] % 100),
-                             b1_data[2] / 10,  (int)ABS(b1_data[2] % 10),
-                             b1_data[3] / 10,  (int)ABS(b1_data[3] % 10),
-                             b1_data[4] / 10,  (int)ABS(b1_data[4] % 10));
+                             (int)(b1_data[2] / 10),
+                             (int)(b1_data[3] / 10));
 
-                    M0_Display_CW_Signal("CW1 (V & T)", cfg->cwBeaconCallsign, cwBeaconlive_msg1, cw_cycle);
+                    M0_Display_CW_Signal("CW1", cfg->cwBeaconCallsign, cwBeaconlive_msg1, cw_cycle);
                     Satellite_Send_CW_Beacon(cw_cycle,
                                              "CW1",
                                              cfg->cwBeaconCallsign,
@@ -759,19 +758,23 @@ int main(void) {
                                              cfg->cwTuningPostDelayMs,
                                              cfg->cwInterStringDelayMs);
                     s_cw_step = 1; /* Next CW will be CW2 */
+                    if (sat_get_power_mode() == SAT_POWER_MODE_CRITICAL) {
+                        break;
+                    }
                     uart1_printf("\r\n[M0+] CW1 DONE -> RX %lus\r\n",
                                  (unsigned long)(SAT_LISTEN_DURATION_MS / 1000UL));
                 } else {
-                    /* Format and transmit CW2 (Currents & Status Flags; all units & watch_dog_reset removed) */
+                    /* CW2: I_3v3, I_5v, I_bat, flag1(resets), flag2(ant), wdt_reset_cnt */
                     snprintf(cwBeaconlive_msg2, sizeof(cwBeaconlive_msg2),
-                             "%s%d.%02d %s%d.%02d %s%d.%02d %d %d",
+                             "%s%d.%02d %s%d.%02d %s%d.%02d %d %d %d",
                              (b2_data[0] < 0) ? "-" : "", (int)ABS(b2_data[0] / 100), (int)ABS(b2_data[0] % 100),
                              (b2_data[1] < 0) ? "-" : "", (int)ABS(b2_data[1] / 100), (int)ABS(b2_data[1] % 100),
                              (b2_data[2] < 0) ? "-" : "", (int)ABS(b2_data[2] / 100), (int)ABS(b2_data[2] % 100),
                              (int)b2_data[3],
-                             (int)b2_data[4]);
+                             (int)b2_data[4],
+                             (int)g_wdt_reset_cnt);
 
-                    M0_Display_CW_Signal("CW2 (I & Flags)", cfg->cwBeaconCallsign, cwBeaconlive_msg2, cw_cycle);
+                    M0_Display_CW_Signal("CW2", cfg->cwBeaconCallsign, cwBeaconlive_msg2, cw_cycle);
                     Satellite_Send_CW_Beacon(cw_cycle,
                                              "CW2",
                                              cfg->cwBeaconCallsign,
@@ -781,13 +784,11 @@ int main(void) {
                                              cfg->cwTuningPostDelayMs,
                                              cfg->cwInterStringDelayMs);
                     s_cw_step = 0; /* Next CW will be CW1 */
+                    if (sat_get_power_mode() == SAT_POWER_MODE_CRITICAL) {
+                        break;
+                    }
                     uart1_printf("\r\n[M0+] CW2 DONE -> RX %lus\r\n",
                                  (unsigned long)(SAT_LISTEN_DURATION_MS / 1000UL));
-                }
-
-                /* If CRITICAL triggered mid-CW, stay in STATE_CW to enter RADIO SLEEP immediately */
-                if (sat_get_power_mode() == SAT_POWER_MODE_CRITICAL) {
-                    break;
                 }
 
                 /* After CW, arm RX and enter command listen window */

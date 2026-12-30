@@ -369,6 +369,10 @@ g_adc2_cfg[ADS7953_CHANNELS] =
 
 static int16_t pack_i16(float value);
 
+static int read_adc_chip_sweeps(const char *devpath,
+                                uint16_t channels[ADS7953_CHANNELS],
+                                int data_sweeps);
+
 static int read_adc_chip(const char *devpath,
                          uint16_t channels[ADS7953_CHANNELS]);
 
@@ -555,7 +559,9 @@ static void update_power_mode_from_vbat(float batt_v)
 static void poll_battery_power_mode(void)
 {
   uint16_t adc1_data[ADS7953_CHANNELS];
-  int ret = read_adc_chip(ADC1_DEVPATH, adc1_data);
+  /* Use 3 data sweeps (+1 warmup = 4 total) for fast, low-power V_bat check
+   * with trimmed-mean spike rejection while keeping ADC1 power-down duty cycle <0.1%. */
+  int ret = read_adc_chip_sweeps(ADC1_DEVPATH, adc1_data, 3);
   if (ret > 0 && !adc_data_is_null(adc1_data, ADS7953_CHANNELS))
     {
       float batt_v = convert_channel(adc1_data[0], &g_adc1_cfg[0], NULL, NULL);
@@ -634,12 +640,21 @@ static void perform_telemetry_cycle(void)
           adc1_data[1] = 0U;
         }
 
+      update_power_mode_from_vbat(
+        convert_channel(adc1_data[0], &g_adc1_cfg[0], NULL, NULL));
+
+      if (sat_get_power_mode() == SAT_POWER_MODE_CRITICAL)
+        {
+          float bv = convert_channel(adc1_data[0], &g_adc1_cfg[0], NULL, NULL);
+          float ta = convert_channel(adc1_data[8], &g_adc1_cfg[8], NULL, NULL);
+          printf("[OBC_MAIN] [CRITICAL] Scan #%d: V_bat=%.2f V, T_ant=%d C (skipping ADC2/IMU/Flash until >=4.00V)\n",
+                 g_scan_count, (double)bv, (int)ta);
+          return;
+        }
+
       printf("[OBC_MAIN] ADC1 read successful: %d samples\n", ret);
 
       display_adc1_telemetry(adc1_data);
-
-      update_power_mode_from_vbat(
-        convert_channel(adc1_data[0], &g_adc1_cfg[0], NULL, NULL));
     }
   else
     {
@@ -900,8 +915,9 @@ static int16_t pack_i16(float value)
  * Name: read_adc_chip
  ****************************************************************************/
 
-static int read_adc_chip(const char *devpath,
-                         uint16_t channels[ADS7953_CHANNELS])
+static int read_adc_chip_sweeps(const char *devpath,
+                                uint16_t channels[ADS7953_CHANNELS],
+                                int data_sweeps)
 {
   struct adc_msg_s samples[ADS7953_CHANNELS];
   uint32_t sum[ADS7953_CHANNELS];
@@ -912,6 +928,15 @@ static int read_adc_chip(const char *devpath,
   int nsamples = 0;
   int fd;
   int ret;
+
+  if (data_sweeps < 1)
+    {
+      data_sweeps = 1;
+    }
+  else if (data_sweeps > 8)
+    {
+      data_sweeps = 8;
+    }
 
   memset(channels, 0, sizeof(uint16_t) * ADS7953_CHANNELS);
   memset(sum, 0, sizeof(sum));
@@ -933,11 +958,10 @@ static int read_adc_chip(const char *devpath,
       return -err;
     }
 
-  /* Run 9 sweeps: discard sweep 0 (warmup), then take an 8-sample trimmed
-   * mean (drop min & max, average middle 6) across sweeps 1..8 spaced by 1 ms
-   * to suppress SPI glitches, DC-DC switching ripple, and quantization noise.
-   * Each sweep retries up to 3 times on transient SPI2/FIFO errors. */
-  for (int pass = 0; pass < 9; pass++)
+  /* Run (data_sweeps + 1) sweeps: discard sweep 0 (warmup), then take a
+   * trimmed mean (drop min & max when >=3 samples) across data_sweeps spaced
+   * by 1 ms to suppress SPI glitches, DC-DC ripple, and quantization noise. */
+  for (int pass = 0; pass <= data_sweeps; pass++)
     {
       int n = 0;
       for (int tries = 0; tries < 3; tries++)
@@ -972,7 +996,7 @@ static int read_adc_chip(const char *devpath,
       for (int i = 0; i < n; i++)
         {
           uint8_t ch = samples[i].am_channel;
-          if (ch < ADS7953_CHANNELS && cnt[ch] < 8)
+          if (ch < ADS7953_CHANNELS && cnt[ch] < data_sweeps)
             {
               uint16_t v = (uint16_t)(samples[i].am_data & 0x0FFF);
               sum[ch] += v;
@@ -982,7 +1006,7 @@ static int read_adc_chip(const char *devpath,
             }
         }
 
-      if (pass < 8)
+      if (pass < data_sweeps)
         {
           usleep(1000);
         }
@@ -1007,6 +1031,12 @@ static int read_adc_chip(const char *devpath,
   close(fd);
 
   return (nsamples > 0) ? nsamples : -EIO;
+}
+
+static int read_adc_chip(const char *devpath,
+                         uint16_t channels[ADS7953_CHANNELS])
+{
+  return read_adc_chip_sweeps(devpath, channels, 8);
 }
 
 /****************************************************************************
@@ -1650,7 +1680,6 @@ static int send_telemetry_to_ringbuffer(
     int v_frac;
 
     int t_int;
-    int t_frac;
 
     v_int =
       (int)batt_v;
@@ -1666,21 +1695,13 @@ static int send_telemetry_to_ringbuffer(
     t_int =
       (int)temp_c;
 
-    t_frac =
-      (int)((temp_c - (float)t_int) * 10.0f);
-
-    if (t_frac < 0)
-      {
-        t_frac = -t_frac;
-      }
-
     printf("\n");
     printf("[OBC_MAIN] [TX -> M0+] CW Telemetry: "
-           "\"9N2SJ V%d.%02d T%d.%d\" | Cycle scan #%d\n",
+           "\"9N2SJ V%d.%02d T%d WDT=%d\" | Cycle scan #%d\n",
            v_int,
            v_frac,
            t_int,
-           t_frac,
+           (int)g_sat_flags.wdt_reset_cnt,
            scan_count);
   }
 
@@ -7682,10 +7703,10 @@ int obc_main_main(int argc, char *argv[])
       sat_check_24h_global_reset(&global_reset_ts);
 
       /**********************************************************************
-       * Main loop period: 100 ms in NORMAL, 500 ms in CRITICAL to save power
+       * Main loop period: 100 ms in NORMAL, 1000 ms in CRITICAL to save power
        **********************************************************************/
 
-      usleep((sat_get_power_mode() == SAT_POWER_MODE_CRITICAL) ? 500000 : 100000);
+      usleep((sat_get_power_mode() == SAT_POWER_MODE_CRITICAL) ? 1000000 : 100000);
     }
 
   return 0;

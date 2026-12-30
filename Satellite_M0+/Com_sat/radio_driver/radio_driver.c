@@ -670,7 +670,7 @@ void SUBGRF_SetTxParams( uint8_t paSelect, int8_t power, RadioRampTimes_t rampTi
         {
             /* 3.3V External PA Mode (PC2 / SO2 for CW Morse Beacon):
              * Follow STM32WL RM0453 RFO_LP optimal PA settings for the requested
-             * drive level (e.g., +8 dBm -> paDutyCycle=0x01, txPwr=0x0B -> ~20 dBm
+             * drive level (e.g., +10 dBm -> paDutyCycle=0x02, txPwr=0x0A -> ~22 dBm
              * at antenna through ~12 dB 3.3V PA). */
             if (power >= 14)
             {
