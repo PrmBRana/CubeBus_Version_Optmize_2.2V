@@ -817,10 +817,12 @@ int storage_consumer_run(void)
 
   for (;;)
     {
-      /* Sleep on semaphore (0% CPU, 0 periodic wakeups when no partition is mounted).
-       * Only arm the 5 s auto-unmount timer while a partition is actively mounted. */
+      /* Sleep on semaphore (0% CPU, 0 periodic wakeups when idle & unmounted).
+       * Keep 5 s timer while a partition is mounted (auto-unmount) OR when
+       * queued items remain after a transient write error (periodic retry). */
       int wret;
-      if (g_active_part == STORAGE_PART_NONE || g_hold_mount)
+      if (g_active_part == STORAGE_PART_NONE && !g_hold_mount &&
+          storage_rb_count() == 0)
         {
           wret = sem_wait(&g_storage_items_sem);
         }

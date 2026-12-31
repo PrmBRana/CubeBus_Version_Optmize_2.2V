@@ -556,16 +556,34 @@ static void update_power_mode_from_vbat(float batt_v)
     }
 }
 
+#define OBC_HB_MAGIC_ADDR  (*(volatile uint32_t *)0x2000804CUL)
+#define OBC_HB_COUNT_ADDR  (*(volatile uint32_t *)0x20008050UL)
+#define OBC_HB_MAGIC_VAL   0x4F424348UL /* "OBCH" */
+
+static inline void obc_main_heartbeat(void)
+{
+  OBC_HB_COUNT_ADDR++;
+  __asm__ volatile ("dmb" ::: "memory");
+  OBC_HB_MAGIC_ADDR = OBC_HB_MAGIC_VAL;
+}
+
 static void poll_battery_power_mode(void)
 {
+  static uint8_t s_fail_log_cnt = 0U;
   uint16_t adc1_data[ADS7953_CHANNELS];
   /* Use 3 data sweeps (+1 warmup = 4 total) for fast, low-power V_bat check
    * with trimmed-mean spike rejection while keeping ADC1 power-down duty cycle <0.1%. */
   int ret = read_adc_chip_sweeps(ADC1_DEVPATH, adc1_data, 3);
   if (ret > 0 && !adc_data_is_null(adc1_data, ADS7953_CHANNELS))
     {
+      s_fail_log_cnt = 0U;
       float batt_v = convert_channel(adc1_data[0], &g_adc1_cfg[0], NULL, NULL);
       update_power_mode_from_vbat(batt_v);
+    }
+  else if (++s_fail_log_cnt >= 6U)
+    {
+      s_fail_log_cnt = 0U;
+      printf("[OBC_MAIN] [POWER_MODE] WARN: ADC1 poll failed/null (ret=%d)\n", ret);
     }
 }
 
@@ -2368,6 +2386,7 @@ static size_t camera_lpuart1_op(const uint8_t *tx_cmd, size_t tx_len,
 
           while (cam_elapsed_ms(&hs_start) < 500)
             {
+              obc_main_heartbeat();
               if (WL55_LPUART1_ISR & 0x0FUL)
                 {
                   WL55_LPUART1_ICR = 0x0FUL;
@@ -2505,6 +2524,7 @@ static size_t camera_lpuart1_op(const uint8_t *tx_cmd, size_t tx_len,
       struct timespec t_post_log_start = t_total_start;
       while ((expect_photos ? (current_photo <= max_photos || waiting_post_log) : !cam_log_done) && !adcs_nack)
         {
+          obc_main_heartbeat();
           uint32_t isr_err = WL55_LPUART1_ISR & 0x0FUL;
           if (isr_err)
             {
@@ -4225,6 +4245,7 @@ static size_t mission_capture_via_lpuart1(storage_part_t part, bool use_5v_rail,
       int midx = 0;
       while (cam_elapsed_ms(&hs_t0) < 500)
         {
+          obc_main_heartbeat();
           if (WL55_LPUART1_ISR & 0x0FUL) WL55_LPUART1_ICR = 0x0FUL;
           struct pollfd pfd = { .fd = fd, .events = POLLIN };
           if (poll(&pfd, 1, 50) > 0 && (pfd.revents & POLLIN))
@@ -4280,6 +4301,7 @@ static size_t mission_capture_via_lpuart1(storage_part_t part, bool use_5v_rail,
 
   while (!footer_done && cam_elapsed_ms(&t_start) < (int32_t)timeout_ms)
     {
+      obc_main_heartbeat();
       if (WL55_LPUART1_ISR & 0x0FUL) WL55_LPUART1_ICR = 0x0FUL;
 
       if (seen_eoi && cam_elapsed_ms(&t_last_eoi) >= 500)
@@ -5506,6 +5528,7 @@ static bool msn_lpuart1_handshake_open(int *out_fd)
       int midx = 0;
       while (cam_elapsed_ms(&hs_t0) < 500)
         {
+          obc_main_heartbeat();
           if (WL55_LPUART1_ISR & 0x0FUL) WL55_LPUART1_ICR = 0x0FUL;
           struct pollfd pfd = { .fd = fd, .events = POLLIN };
           if (poll(&pfd, 1, 50) > 0 && (pfd.revents & POLLIN))
@@ -7639,6 +7662,7 @@ int obc_main_main(int argc, char *argv[])
 
   while (1)
     {
+      obc_main_heartbeat();
       struct radio_log_msg_s rlog;
 
       /**********************************************************************

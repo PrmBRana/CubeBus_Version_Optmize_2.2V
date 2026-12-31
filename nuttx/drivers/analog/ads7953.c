@@ -219,7 +219,7 @@ static int ads7953_readall(FAR struct adc_dev_s *dev)
    */
 
   (void)ads7953_xfer16_8bit(spi, priv->devno, ADS7953_CMD_AUTO2_MODE);
-  up_udelay(5);
+  up_udelay(50);
   (void)ads7953_xfer16_8bit(spi, priv->devno, ADS7953_CMD_AUTO2_PROG15);
 
   for (cycle = 0; cycle < (ADS7953_NCHANNELS + 2); cycle++)

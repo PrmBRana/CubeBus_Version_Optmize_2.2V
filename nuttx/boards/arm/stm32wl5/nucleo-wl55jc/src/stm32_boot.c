@@ -245,10 +245,18 @@ static inline void stm32wl5_ext_wdt_kick(void)
 #define OBC_WDT_RST_MAGIC_ADDR  0x20008048UL
 #define OBC_WDT_RST_MAGIC_VAL   0x57445452UL /* "WDTR" */
 
+/* Shared SRAM2 liveness heartbeat written by obc_main (CPU1 M4 task) */
+#define OBC_HB_MAGIC_ADDR       0x2000804CUL
+#define OBC_HB_COUNT_ADDR       0x20008050UL
+#define OBC_HB_MAGIC_VAL        0x4F424348UL /* "OBCH" */
+#define OBC_HB_STALL_TICKS      360U         /* 360 x 500 ms = 180 s stall threshold */
+
 static int stm32wl5_ext_wdt_task(int argc, char *argv[])
 {
   uint32_t last_hb = 0;
   uint32_t stall_ticks = 0;
+  uint32_t last_obc_hb = 0;
+  uint32_t obc_stall_ticks = 0;
 
   UNUSED(argc);
   UNUSED(argv);
@@ -284,6 +292,26 @@ static int stm32wl5_ext_wdt_task(int argc, char *argv[])
             }
         }
 
+      /* Monitor obc_main task liveness so a hung/crashed OBC task can never
+       * leave M0+ broadcasting stale telemetry forever. */
+
+      if (getreg32(OBC_HB_MAGIC_ADDR) == OBC_HB_MAGIC_VAL)
+        {
+          uint32_t cur_obc_hb = getreg32(OBC_HB_COUNT_ADDR);
+          if (cur_obc_hb != last_obc_hb)
+            {
+              last_obc_hb = cur_obc_hb;
+              obc_stall_ticks = 0;
+            }
+          else if (++obc_stall_ticks >= OBC_HB_STALL_TICKS)
+            {
+              syslog(LOG_ERR,
+                     "[WDT] obc_main stalled for 180s! Stopping PB8 kick for recovery reset...\n");
+              nxsig_usleep(3000000); /* Allow external 1.6 s hardware WDT to reset first */
+              up_systemreset();      /* Bench fallback if external WDT IC is unpopulated */
+            }
+        }
+
       stm32wl5_ext_wdt_kick();
 
       nxsig_usleep(500000);  /* 500 ms */
@@ -300,6 +328,8 @@ void stm32wl5_board_initialize(void)
   putreg32(0, 0x20008040UL);
   putreg32(0, 0x20008044UL);
   putreg32(0, 0x20008048UL);
+  putreg32(0, 0x2000804CUL);
+  putreg32(0, 0x20008050UL);
 
   /* External 1.6 s Watchdog WDI (PB8): push-pull output, kick immediately
    * from bootup (edge-triggered: must toggle faster than 1.6 s).
