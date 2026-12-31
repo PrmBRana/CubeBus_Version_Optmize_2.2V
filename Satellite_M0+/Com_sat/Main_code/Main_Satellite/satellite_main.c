@@ -740,11 +740,11 @@ int main(void) {
                              s_live_telem_seen ? "LIVE (M4 ADC1/ADC2/IMU)" : "DEFAULT (no M4 data yet)");
 
                 if (s_cw_step == 0) {
-                    /* CW1: V_bat, V_sol, T_ant (int), T_bat (int); BPB temp removed */
+                    /* CW1: V_bat(x100 V, e.g. 348=3.48V), V_sol(x100 V), T_ant(int), T_bat(int) */
                     snprintf(cwBeaconlive_msg1, sizeof(cwBeaconlive_msg1),
-                             "%d.%02d %d.%02d %d %d",
-                             b1_data[0] / 100, (int)ABS(b1_data[0] % 100),
-                             b1_data[1] / 100, (int)ABS(b1_data[1] % 100),
+                             "%d %d %d %d",
+                             (int)b1_data[0],
+                             (int)b1_data[1],
                              (int)(b1_data[2] / 10),
                              (int)(b1_data[3] / 10));
 
