@@ -764,12 +764,12 @@ int main(void) {
                     uart1_printf("\r\n[M0+] CW1 DONE -> RX %lus\r\n",
                                  (unsigned long)(SAT_LISTEN_DURATION_MS / 1000UL));
                 } else {
-                    /* CW2: I_3v3, I_5v, I_bat, flag1(resets), flag2(ant), wdt_reset_cnt */
+                    /* CW2: I_3v3(mA), I_5v(mA), I_bat(mA), flag1(resets), flag2(ant), wdt_reset_cnt */
                     snprintf(cwBeaconlive_msg2, sizeof(cwBeaconlive_msg2),
-                             "%s%d.%02d %s%d.%02d %s%d.%02d %d %d %d",
-                             (b2_data[0] < 0) ? "-" : "", (int)ABS(b2_data[0] / 100), (int)ABS(b2_data[0] % 100),
-                             (b2_data[1] < 0) ? "-" : "", (int)ABS(b2_data[1] / 100), (int)ABS(b2_data[1] % 100),
-                             (b2_data[2] < 0) ? "-" : "", (int)ABS(b2_data[2] / 100), (int)ABS(b2_data[2] % 100),
+                             "%d %d %d %d %d %d",
+                             (int)(b2_data[0] * 10),
+                             (int)(b2_data[1] * 10),
+                             (int)(b2_data[2] * 10),
                              (int)b2_data[3],
                              (int)b2_data[4],
                              (int)g_wdt_reset_cnt);
